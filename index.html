@@ -261,11 +261,11 @@ const sb=supabase.createClient("https://wdweskqfvuzxndklouym.supabase.co","sb_pu
 const box=el("div");box.className="aba";box.dataset.t="Mesa";
 box.innerHTML=`<h2>Conta</h2><p id="quem" class="small"></p>
 <form id="login"><input id="mail" type="email" placeholder="Email" aria-label="Email" style="width:100%;text-align:left" required><input id="pass" type="password" minlength="6" placeholder="Palavra-passe" aria-label="Palavra-passe" style="width:100%;text-align:left" required><button>Entrar</button> <button type="button" id="criar">Criar conta</button></form>
-<div id="on" hidden><button id="sair">Sair da conta</button><h2>Campanha</h2><select id="camp" aria-label="Campanha"></select>
+<p id="om" role="status" style="color:var(--red)"></p><div id="on" hidden><button id="sair">Sair da conta</button><h2>Campanha</h2><select id="camp" aria-label="Campanha"></select>
 <input id="nc" placeholder="Nome da nova campanha" aria-label="Nome da nova campanha" style="width:100%"><button id="nova">Criar campanha como mestre</button>
 <input id="cod" placeholder="Código de convite" aria-label="Código de convite" style="width:100%;margin-top:10px"><button id="ent">Entrar com código</button>
-<p id="info" class="small"></p><div id="grupo"></div><h2>Rolagens da mesa</h2><section id="feed"></section></div>
-<p id="om" class="small" role="status"></p>`;
+<section id="sala" role="status" hidden><p id="info"></p><button id="partilhar" hidden>Partilhar convite</button><input id="link" readonly aria-label="Link do convite" style="width:100%;text-align:left" hidden></section><div id="grupo"></div><h2>Rolagens da mesa</h2><section id="feed"></section></div>
+`;
 document.querySelector('.aba[data-t="Ficha"]').before(box);
 const tb=el("button","Mesa",()=>aba("Mesa"));tb.setAttribute("role","tab");document.querySelector("nav").prepend(tb);box.hidden=true;
 let eu=null,camps=[],c=null,canal=null,tempo,pronto=false;
@@ -288,24 +288,29 @@ async function grupo(){if(!mestre()){$("grupo").replaceChildren();return}
   const det=el("details");det.append(el("summary","Ver ficha"),el("p",JSON.stringify({valores:d.vals,identidade:fi._id,tecnicas:fi._tec,inventario:fi._inv})));det.className="small";s.append(det);return s});
  $("grupo").replaceChildren(...cards.length?cards:[el("p","Ainda não há fichas de jogadores.")]);
  $("fichas").value=data.map(f=>JSON.stringify(f.dados)).join("\n")}
-async function escolhe1(id){pronto=false;clearTimeout(tempo);if(canal)sb.removeChannel(canal);c=camps.find(x=>x.id===id)||null;$("grupo").replaceChildren();$("feed").replaceChildren();$("info").textContent="";if(!c)return;
+async function escolhe1(id){pronto=false;clearTimeout(tempo);if(canal)sb.removeChannel(canal);c=camps.find(x=>x.id===id)||null;$("sala").hidden=true;$("grupo").replaceChildren();$("feed").replaceChildren();$("info").textContent="";if(!c)return;
  $("camp").value=c.id;db.sis[chave()]=c.modelo;db.atual=chave();
  if(!mestre()){const{data,error}=await sb.from("fichas").select("dados").eq("campanha_id",c.id).eq("dono",eu.id).maybeSingle();if(erro(error))return;if(data)db.val[chave()]=data.dados.ficha}
- local();mostra();$("info").textContent=mestre()?"És o mestre. Código de convite: "+c.codigo:"És jogador. A tua ficha é partilhada com o mestre.";
+ local();mostra();const m=mestre(),url=location.origin+location.pathname+"?sala="+c.codigo;
+ $("info").textContent=m?"✓ Sala “"+c.nome+"” criada. És o mestre. Código: "+c.codigo:"✓ Entraste na sala “"+c.nome+"”. O mestre vê a tua ficha.";
+ $("sala").hidden=false;$("partilhar").hidden=$("link").hidden=!m;$("link").value=url;
+ $("partilhar").onclick=async()=>{try{if(navigator.share)await navigator.share({title:"Mesa Livre",text:"Entra na minha mesa: "+c.nome,url});else{await navigator.clipboard.writeText(url);$("partilhar").textContent="Link copiado"}}catch(e){if(e.name!=="AbortError"){$("link").select();$("om").textContent="Copia o link da caixa."}}};
+ $("sala").scrollIntoView({block:"center"});
  pronto=true;if(!mestre())await envia();
  const filter="campanha_id=eq."+c.id;
  canal=sb.channel("m"+c.id).on("postgres_changes",{event:"*",schema:"public",table:"fichas",filter},p=>{if(mestre())grupo();else if(p.new.dono===eu.id&&p.new.dados.por==="mestre"){clearTimeout(tempo);db.val[chave()]=p.new.dados.ficha;local();if(db.atual===chave())mostra()}})
   .on("postgres_changes",{event:"INSERT",schema:"public",table:"rolagens",filter},feed).subscribe();
  grupo();feed()}
-async function lista(sel){const{data,error}=await sb.from("campanhas").select("*");if(erro(error))return;camps=data;$("camp").replaceChildren(new Option("Escolhe uma campanha",""),...data.map(x=>new Option(x.nome,x.id)));if(sel)await escolhe1(sel)}
-function sessao(u){if(u?.id===eu?.id)return;eu=u;$("login").hidden=!!u;$("on").hidden=!u;$("quem").textContent=u?u.email:"Entra ou cria uma conta.";if(u)lista();else{if(canal)sb.removeChannel(canal);c=null;pronto=false}}
-sb.auth.onAuthStateChange((_,s)=>setTimeout(()=>sessao(s?.user||null),0));sessao(null);$("quem").textContent="Entra ou cria uma conta.";
+async function lista(sel){const{data,error}=await sb.from("campanhas").select("*");if(erro(error))return;camps=data;$("camp").replaceChildren(new Option("Escolhe uma campanha",""),...data.map(x=>new Option(x.nome,x.id)));if(sel)return escolhe1(sel);
+ const cod=new URLSearchParams(location.search).get("sala");if(cod){const{data:id,error}=await sb.rpc("entrar",{cod});if(!erro(error)){history.replaceState(null,"",location.pathname);await lista(id)}}}
+function sessao(u){if(u?.id===eu?.id)return;eu=u;$("login").hidden=!!u;$("on").hidden=!u;$("quem").textContent=u?u.email:location.search.includes("sala=")?"Foste convidado. Entra ou cria uma conta para entrar na sala.":"Entra ou cria uma conta.";if(u)lista();else{if(canal)sb.removeChannel(canal);c=null;pronto=false}}
+sb.auth.onAuthStateChange((_,s)=>setTimeout(()=>sessao(s?.user||null),0));sessao(null);$("quem").textContent=location.search.includes("sala=")?"Foste convidado. Entra ou cria uma conta para entrar na sala.":"Entra ou cria uma conta.";
 const cred=()=>({email:$("mail").value,password:$("pass").value});
 $("login").onsubmit=async e=>{e.preventDefault();$("om").textContent="";erro((await sb.auth.signInWithPassword(cred())).error)};
 $("criar").onclick=async()=>{if(!$("login").reportValidity())return;const{data,error}=await sb.auth.signUp(cred());if(!erro(error))$("om").textContent=data.session?"Conta criada.":"Confirma o email e depois entra."};
 $("sair").onclick=()=>sb.auth.signOut();
 $("camp").onchange=e=>escolhe1(e.target.value);
-$("nova").onclick=async()=>{const nome=$("nc").value.trim();if(!nome)return;const{data,error}=await sb.from("campanhas").insert({nome,modelo:db.sis[db.atual]}).select().single();if(!erro(error))lista(data.id)};
+$("nova").onclick=async()=>{const nome=$("nc").value.trim();$("om").textContent=nome?"":"Escreve primeiro o nome da campanha.";if(!nome)return;const{data,error}=await sb.from("campanhas").insert({nome,modelo:db.sis[db.atual]}).select().single();if(!erro(error))lista(data.id)};
 $("ent").onclick=async()=>{const{data,error}=await sb.rpc("entrar",{cod:$("cod").value.trim().toLowerCase()});if(!erro(error))lista(data)};
 aba("Mesa");
 })();
